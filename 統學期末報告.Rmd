@@ -1,0 +1,2360 @@
+---
+title: "統學期末報告"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: 6
+header-includes:
+  - \usepackage{xeCJK}
+  - \setCJKmainfont{SimSun} % 可以改成你系統中的其他中文字體，如 "SimHei"
+  - \setmainfont{Times New Roman} % 主字體設置
+  - \usepackage{wallpaper}
+  - \usepackage{MnSymbol}
+  - \usepackage{etoolbox}
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+```{r setup, include=FALSE}
+# 安裝並載入必要的套件
+
+
+if (!require("ggplot2")) {
+  install.packages("ggplot2")
+}
+
+if (!require("dplyr")) {
+  install.packages("dplyr")
+}
+if (!require("readr")) {
+  install.packages("readr")
+}
+if (!require("corrplot")) {
+  install.packages("corrplot")
+}
+if (!require("GGally")) {
+  install.packages("GGally")
+}
+
+if (!require("glmnet")) {
+  install.packages("glmnet")
+}
+if (!require("rpart")) {
+  install.packages("rpart")
+}
+if (!require("rpart.plot")) {
+  install.packages("rpart.plot")
+}
+if (!require("randomForest")) {
+  install.packages("randomForest")
+}
+if (!require("xgboost")) {
+  install.packages("xgboost")
+}
+
+if (!require("gbm")) {
+  install.packages("gbm")
+}
+library(GGally)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(corrplot)
+library(gridExtra)
+library(caret)
+library(glmnet)
+library(rpart)
+library(rpart.plot)
+library(Metrics)
+library(gbm)
+library(randomForest)
+library(xgboost)
+library(rpart)
+library(knitr)
+```
+
+\pagebreak
+
+![](image.png){width="1055"}
+
+\pagebreak
+
+# Introduction and Motivation
+
+這筆dataset記錄了Twitch平台上一系列頻道的數據，涵蓋了每個頻道的直播時長、觀看行為、觀眾增長等多方面資訊。
+
+**1. dataset 結構:**
+
+資料總量：1000 筆observation
+
+變數總數：11 個variables
+
+**2. variables:**
+
+-   **Channel**：頻道名稱，標識 Twitch 創作者的唯一標籤。
+
+-   **Watch time
+    (Minutes)**：總觀看時長（以分鐘為單位），表示觀眾在該頻道上累計觀看的總時間。
+
+-   **Stream time
+    (Minutes)**：總直播時長（以分鐘為單位），表示該頻道進行直播的總時長。
+
+-   **Peak
+    viewers**：直播期間的最高同時觀看人數，表示在一次直播中同時在線的最多觀眾數量。
+
+-   **Average
+    viewers**：每次直播的平均觀眾數，反映該頻道的平均受歡迎程度。
+
+-   **Followers**：頻道的總追隨者數量，表示關注該頻道的用戶總數。
+
+-   **Followers gained**：在數據收集期間內，該頻道新增的追隨者數量。
+
+-   **Views gained**：在數據收集期間內，該頻道新增的觀看次數。
+
+-   **Partnered**：該頻道是否為 Twitch 合作夥伴，布林值（True 或
+    False）。
+
+-   **Mature**：頻道內容是否標記為「成熟內容」，布林值（True 或 False）
+    **True**：該頻道的內容被標記為成熟內容（Mature
+    content），可能包含成人話題、粗俗語言或其他適合年齡較大觀眾的內容。**False**：該頻道的內容為一般內容（Non-mature
+    content），適合所有年齡段的觀眾，通常不包含敏感或不適合未成年人的內容。
+
+-   。
+
+-   **Language**：頻道的主要語言，表示該頻道使用的語言類型。
+
+**3.data analysis and objectives:**
+了解變數之間的相關性以及利用統計建模的方法預測Average viewers，深入分析
+Twitch 頻道的受歡迎程度
+
+**4.motivation:**
+現在科技化社會下，遊戲直播作為一種娛樂形式，已經成為許多人日常生活的一部分。Twitch
+平台憑藉其龐大的受眾和創作者社群，成為全球遊戲直播行業的領跑者。本次報告旨在理解影響
+Twitch
+頻道受歡迎程度的重要變數，並為創作者提供建議，幫助優化，例如選擇語言或調整直播時段。
+
+\pagebreak
+
+# Exploratory Data Analysis
+
+變數channel為文字型欄位，和我們分析的內容無關係，所以做data
+analysis時先將這欄刪除。
+
+```{r echo=FALSE}
+# Load the dataset
+
+data <- read.csv("C:/Users/stat_835/Downloads/twitchdata-update.csv")
+data <- data %>% select(-Channel)
+data$Partnered <- as.factor(data$Partnered)
+data$Mature <- as.factor(data$Mature)
+data$Language <- as.factor(data$Language)
+```
+
+**data summary:**
+
+```{r}
+summary(data)
+```
+
+```{r echo=FALSE}
+# Correlation Analysis
+numeric_data <- data %>%
+  select(Watch.time.Minutes., Stream.time.minutes., Peak.viewers, Average.viewers, Followers, Followers.gained, Views.gained)
+cor_matrix <- cor(numeric_data, use = "complete.obs")
+print(cor_matrix)
+corrplot(cor_matrix, method = "circle")
+
+```
+
+從data summary 和cor matrix 可以看出：
+
+**1.數據看起來合理，且沒有明顯的遺失值或異常值。**
+
+**2.Average viewers 與其他變數的相關性** :
+
+與 Watch Time（觀看時間）中度正相關：
+
+這表明頻道吸引的平均觀眾數越多，其累計的觀看時長也會越長，也意味者更多的平均觀眾數意味著直播期間的觀眾參與度更高，從而促進了觀看時間的增加。
+
+與 Peak Viewers（觀眾峰值）高度正相關：
+
+觀眾的峰值通常反映了直播中最精彩部分的吸引力，而這也與平均觀眾數直接相關，說明受歡迎的直播通常能吸引穩定且高峰值的觀眾群體。
+
+與 Followers（追隨者數）中度正相關：
+
+平均觀眾數的提升會吸引更多的觀眾追隨頻道，說明這是頻道成長的重要驅動力。
+
+與 Followers Gained（新增追隨者數）中度正相關：
+
+平均觀眾數越多，越能吸引新的觀眾追隨頻道，顯示頻道的受歡迎程度對其增長具有推動作用。
+與 Views Gained（新增觀看次數）正相關：
+
+平均觀眾數的提升，意味著直播內容對觀眾更有吸引力，從而導致觀看次數的自然增加。
+
+**3.其他觀察**
+
+Followers（追隨者數）與 Followers Gained（新增追隨者數）有高度相關性：
+頻道現有的追隨者越多，其新增追隨者數量越多，顯示出頻道基數效應（Audience
+Base Effect）。
+
+Views Gained（新增觀看次數）與 Watch Time（觀看時長）高度相關：
+頻道觀看次數的提升與總觀看時間成正比，說明觀看次數反映了觀眾長時間參與直播的意願。
+
+\pagebreak
+
+接者我們對這些連續性變數取對數再做一次cor
+matrix和summary，因變數Followers.gained 有負值，我們用以下方法處理:
+
+$$
+\text{假設 }x_1,x_2...,x_{1000} \text{ 是   column Followers.gained 的數值 }
+$$
+
+$$
+\text{令 }x_{(1)}=\underbrace{min}_{i=1,2...,1000}{[x_i]}
+$$
+
+$$
+\text{令 }  x_i=x_i-x_{(1)}+1,i=1,2...,1000
+$$
+
+經過處理，確保變數Followers.gained項的值都大於等於1
+，取對數之後不會有缺失值:
+
+```{r echo=FALSE}
+shift <- which.min(data$Followers.gained)
+data$Followers.gained=data$Followers.gained-data$Followers.gained[shift]+1
+numeric_data <- data %>%
+  select(Watch.time.Minutes., Stream.time.minutes., Peak.viewers, Average.viewers, Followers, Followers.gained, Views.gained)
+numeric_data <-log(numeric_data)
+summary(numeric_data)
+cor_matrix <- cor(numeric_data, use = "complete.obs")
+print(cor_matrix)
+corrplot(cor_matrix, method = "circle")
+```
+
+經過對數轉換後，可看出數據的分布都更加集中，
+與Average.viewers的相關性也都更加顯著，尤其是Stream.time.minutes，本來只是低度負相關，對數轉換後呈高度負相關，而其他變數也都在對數轉換後和Average.viewers有著更高度的正相關性。
+所以很明顯使用對數轉換後的數據進行建模或回歸分析，會更加穩定和準確。
+
+\pagebreak
+
+```{r}
+data$Partnered <- as.factor(data$Partnered)
+data$Mature <- as.factor(data$Mature)
+data$Language <- as.factor(data$Language)
+data_log_y <- data
+data_log_y$Average.viewers <- log(data$Average.viewers)
+numeric_columns <- c("Watch.time.Minutes.", "Stream.time.minutes.", "Peak.viewers",  
+                     "Followers", "Followers.gained", "Views.gained","Average.viewers")
+shift <- which.min(data$Followers.gained)
+data_log_all <- data
+data_log_all$Followers.gained <- data$Followers.gained - data$Followers.gained[shift] + 1
+data_log_all[, numeric_columns] <- log(data_log_all[, numeric_columns])
+for (col in setdiff(numeric_columns, "Average.viewers")) {
+  p1 <- ggplot(data, aes_string(x = col, y = "Average.viewers")) +
+    geom_point(alpha = 0.5, color = "blue") +
+    geom_smooth(method = "lm", color = "red") +
+    labs(title = paste("Average Viewers vs", col), x = col, y = "Average.viewers") +
+    theme_minimal()
+  p2 <- ggplot(data_log_y, aes_string(x = col, y = "Average.viewers")) +
+    geom_point(alpha = 0.5, color = "blue") +
+    geom_smooth(method = "lm", color = "red") +
+    labs(title = paste("Average Viewers Log Y vs", col), x = col, y = "Average.viewers") +
+    theme_minimal()
+  p3 <- ggplot(data_log_all, aes_string(x = col, y = "Average.viewers")) +
+    geom_point(alpha = 0.5, color = "blue") +
+    geom_smooth(method = "lm", color = "red") +
+    labs(title = paste("Average Viewers Log all vs", col), x = col, y = "Average.viewers") +
+    theme_minimal()
+  grid.arrange(p1, p2,p3, ncol = 3)
+}
+```
+
+能發現在views.gained有明顯的outlier，頻道名為"Fextralife"。
+
+[新聞來源](https://www.tubefilter.com/2023/10/05/twitchs-ceo-says-its-cracking-down-on-fake-views/)
+
+在新聞中能發現他透過文章以及維基百科嵌入影片並自動撥放來騙取流量，讓views.gained高達670137548，與資料相差甚大，移除他。
+
+
+\pagebreak
+
+接下來用mature分類，用對數轉換後的數據做EDA:
+
+```{r echo=FALSE}
+data2<-cbind(numeric_data,data$Mature)
+ggpairs(data2, aes(color =data$Mature , alpha = 0.5))
+```
+
+**1.相關性比較**
+
+Average.viewers與Peak.viewers：
+整體相關度極高(約0.68以上)。分組後，Mature=True時相關度更強(約0.714)，Mature=False時略低(約0.678)，在這裡Mature=True組下，平均觀眾數和巔峰值觀眾數更緊密連動。
+
+Average.viewers與Views.gained、Followers、Followers.gained：
+整體上Average.viewers與追隨者、觀看次數的增長呈中高程度正相關。Mature=False時，平均觀眾數與Views.gained的相關度甚至較高(約0.77)，顯示在非Mature頻道中，新觀看次數的增加更能有效提升平均觀眾數；但在Mature頻道中，這種影響略減弱(約0.67)。
+
+Watch.time.Minutes與Stream.time.minutes：
+兩者有正相關，但並不特別強烈。Mature=True時相關度稍高(約0.21)於Mature=False(約0.15)。表示在Mature內容中，延長直播時間與觀看總時間的關係略為增強。
+
+**2.圖表觀察與數據分佈** box plot觀察：
+各變數在Mature=True與False下的中位數與離群值分佈有些差異。例如，對Average.viewers、Peak.viewers而言，Mature=True的分佈可能更加集中（中位數略高或變異較小），而Mature=False分組的分佈較廣。
+
+histogram和scatter plot：
+可由單變數分佈來看出大多數頻道的觀眾指標偏低且集中，但有long
+tail現象（少數頻道擁有特別高的觀眾、追隨者與觀看增長）。Mature=True與False的實況頻道在這些變數的分佈曲線上也可能存在細微差異，如Mature頻道在中高區域的觀眾分布可能較為集中。
+
+**3.針對不同mature的頻道分析：**
+
+Mature=True頻道：
+平均與峰值觀眾數等指標相關性更強，若要提升平均觀眾數，可專注在營造高峰時刻並優化內容深度，因為一旦峰值帶起來，平均觀眾數自然水漲船高。
+
+Mature=False頻道：
+觀看次數增長對提升平均觀眾相對更有效，表示需要透過宣傳、拓展新觀眾來擴增基礎觀眾量，增加曝光以持續累積觀眾。
+
+\pagebreak
+
+接下來用Partnered分類，用對數轉換後的數據做EDA:
+
+```{r echo=FALSE}
+data3<-cbind(numeric_data,data$Partnered)
+ggpairs(data3, aes(color =data$Partnered , alpha = 0.5))
+```
+
+**1. 相關性比較**:
+
+-   **Average.viewers與Peak.viewers**：\
+    整體來說，二者高度正相關(約0.68以上)。
+
+    -   Partnered=False時相關度較低(約0.078或更低)，表示非夥伴頻道中，峰值觀眾數對平均觀眾的提升關係並不如想像中強。
+
+    -   Partnered=True時相關度顯著上升(約0.702以上)，顯示成為夥伴後，峰值觀眾的提升能更直接帶動平均觀眾的成長，兩者緊密度提高。
+
+-   **Average.viewers與Views.gained / Followers / Followers.gained**：\
+    整體上，提升Followers或Views.gained與Average.viewers有不錯的正相關。
+
+    -   在Partnered=False時，這些相關性相對低(如Followers約0.139，Views.gained約0.320)，說明沒有夥伴身份的頻道需要更大努力才可透過增加觀看數、追隨者來帶動平均觀眾的提升。
+
+    -   在Partnered=True時，相關性明顯增強(Followers對Average.viewers相關可達0.586，Views.gained對Average.viewers約0.778)，顯示成為夥伴後，擴大追隨者群與觀看數能更有效率地轉化為平均觀眾數的穩定成長。
+
+-   **Watch.time.Minutes與Stream.time.minutes**：\
+    整體相關不算高，但在Partnered分組下有所差異。
+
+    -   Partnered=False時，其相關(約0.438)較Partnered=True(約0.142)更高，可能代表對於非夥伴頻道而言，延長串流時間能較明顯增加觀眾觀看總時長。
+
+    -   成為夥伴後，延長直播時間對總觀看時間的幫助度減少，可能因為夥伴頻道已擁有穩定的觀眾基礎，不需單純靠延長直播時間來累積觀看量。
+
+**2.圖表觀察與數據分佈**
+
+-   **Partnered=True組別：**\
+    平均與峰值觀眾數、Followers、Views.gained的中位數普遍較高，分佈可能更集中在高值區域。這表示夥伴頻道在穩定度方面表現更佳。
+
+-   **Partnered=False組別：**\
+    分佈較為分散，多數頻道在平均觀眾、追隨者、觀看增長的指標上處於較低範圍，僅少數能達到較高值。顯示非夥伴頻道仍在成長階段，數據呈現較大變異。
+
+**3.針對不同Partnered的分析建議：**
+
+-   **對於Partnered=False頻道**：
+
+    1.  加強基礎曝光：延長串流時間對觀看時間有相對較顯著的正面影響。
+
+    2.  拓展追隨者與觀看次數：因相關性較低，光增加Followers或Views.gained很難立竿見影地提高Average
+        viewers，需要更廣泛的策略，如行銷、宣傳等。
+
+-   **對於Partnered=True的頻道** ：
+
+    1.  專注提升Peak
+        viewers：由於峰值觀眾數與平均觀眾數高度相關，規劃特殊活動、邀請來賓、舉辦比賽或有趣的主題串流，以創造更高峰值，這將直接拉升平均觀眾數。
+
+    2.  擴增Followers與Views.gained：在夥伴頻道中，這兩指標與Average
+        viewers高度相關，可透過有效社群經營、與其他頻道合作、品牌合作等方式快速提高基礎觀眾數。
+
+\pagebreak
+
+接下來用Language分類，用對數轉換後的數據做EDA，這邊我們挑選三個最主要的twitch直播語言(英文、韓文、俄羅斯文):
+
+```{r echo=FALSE}
+
+# 選擇想要的語言
+data4 <- data[data$Language %in% c("English", "Korean", "Russian"), ]
+
+# 重設 factor levels，刪除未使用的類別
+data4$Language <- droplevels(data4$Language)
+
+# 將 Followers.gained 重置
+shift <- which.min(data4$Followers.gained)
+data4$Followers.gained <- data4$Followers.gained - data4$Followers.gained[shift] + 1
+
+# 選擇數值欄位並取對數
+numeric_data2 <- data4 %>%
+  select(Watch.time.Minutes., Stream.time.minutes., Peak.viewers
+         , Average.viewers, Followers, Followers.gained, Views.gained)
+
+numeric_data2 <- log(numeric_data2)
+
+# 結合數據
+data5 <- cbind(numeric_data2, Language = data4$Language)
+
+
+ggpairs(data5, aes(color = Language, alpha = 0.5))
+
+```
+
+**1.各語言組別的相關性比較**
+
+**(1) Average.viewers與Peak.viewers**：
+
+-   整體上此組合高度正相關。
+
+-   英文頻道 (English) 約0.693、韓文頻道 (Korean) 高達0.825、俄文頻道
+    (Russian) 約0.685。\
+    顯示在韓文頻道中，峰值觀眾數與平均觀眾數的連動最為強烈。這可能代表韓文市場觀眾行為較集中：當一個時段有高峰值觀眾，平均觀眾數也相對更容易水漲船高。
+
+**(2) Average.viewers與Followers、Followers.gained、Views.gained**：
+
+-   英文頻道中，Average.viewers對Followers的相關約0.591、Views.gained約0.769
+    (相當高)，表示在英文市場中，擴大觀看量尤其能有效推動平均觀眾數的提升。
+
+-   韓文頻道中，Average.viewers對Views.gained相關度更高(約0.866)，表示在韓文市場擴大觀看數成長對提升平均觀眾數尤為關鍵。
+
+-   俄文頻道中，Average.viewers與Views.gained的相關約0.627，相較英文、韓文略低，顯示俄文市場的平均觀眾數可能受到更多元因素影響，Views增長對Average觀眾的帶動不如英韓語市場明顯。
+
+**(3) Watch.time.Minutes與Stream.time.minutes**：
+
+-   英文頻道相關約0.176，韓文為-0.065，俄文為0.037。\
+    在英文頻道中，延長直播時數對累積觀看時數較有正向影響，韓文市場中此關係甚至微弱負相關，俄文則影響不大。這意味不同語言市場對「直播時長延長」策略的反應不同：英文觀眾可能稍微受惠於長時間曝光，而韓文市場或許更重視精緻、特定時段的直播內容。
+
+**2.圖表觀察與數據分佈**
+
+從右側的Boxplot和下方的Histogram觀察:
+
+-   **English (英文)**：\
+    數據點（紅色）相對分散，可能市場競爭大、頻道數多，觀眾量差異很大。有些頂尖頻道擁有極高的流量與觀眾，但也有大量中小型頻道分佈在中低值範圍。
+
+-   **Korean (韓文)**：\
+    從圖來看，韓文頻道可能在平均觀眾數、Followers或Views.gained方面呈現較集中與較高的中位數，顯示韓文市場的觀眾較「集中」於特定頻道。一旦頻道抓住受眾，高峰值與平均觀眾間的連動就會十分明顯。
+
+-   **Russian (俄文)**：\
+    數據（藍色）整體數量或許相對英文少，分佈較不均勻。與韓文相比，俄文頻道中Average.viewers與Views.gained等指標相關性中等，顯示俄文市場亦有自己的生態，可能受地區習慣影響。
+
+**3.針對不同語言的頻道分析和建議：**
+
+-   **英文頻道 (English)**：\
+    由於Views.gained與Average.viewers相關度極高(約0.769)，代表新觀看量的擴增能有效轉化為平均觀眾的提升。
+
+    -   建議：強化行銷曝光、在社群媒體與其他平台廣告，以迅速增加新觀眾進入頻道。長時間直播也有些許正向幫助。
+
+-   **韓文頻道策(Korean)**：\
+    Peak.viewers與Average.viewers關係最緊密(0.825)，Views.gained與Average.viewers更高達0.866。
+
+    -   建議：專注在關鍵時段、特殊活動，創造爆發性的峰值觀眾。例如定期大型活動或邀請知名嘉賓，讓峰值觀眾提升後帶動平均觀眾穩定成長。
+
+-   **俄文頻道(Russian)**：\
+    與英文、韓文相比，相關度偏低，代表平均觀眾數成長可能來自更多複雜因素。
+
+    -   建議：同時關注內容品質、多元化的推廣與社群互動，而非單點突破。可能需要深入了解俄文觀眾的偏好來優化。
+
+\pagebreak
+
+# Data Analysis and Models
+
+**這裡我們使用Linear regression、Ridge Regression、Lasso
+Regression、Decision Tree、Random
+Forest、Boosting、GBM去預測Average.viewers**
+
+## 1.Linear regression:
+
+```{r echo=FALSE}
+# 移除文字型欄位 "Channel"
+
+
+# 設定 Language 欄位，其中出現次數小於60的分類合併為 "Others"
+Language_counts <- data %>% count(Language, sort = TRUE)
+data <- data %>%
+  mutate(Language = 
+           ifelse(Language %in% 
+                    Language_counts$Language[Language_counts$n >= 60], 
+                           Language, "Others"))
+
+# 將分類型變數轉為 factor
+data$Partnered <- as.factor(data$Partnered)
+data$Mature <- as.factor(data$Mature)
+data$Language <- as.factor(data$Language)
+
+data_log_y <- data
+data_log_y$Average.viewers <- log(data$Average.viewers)
+
+#-----------------------------------------------
+# 基本統計與視覺化
+#-----------------------------------------------
+numeric_columns <- c("Watch.time.Minutes.", "Stream.time.minutes."
+                     , "Peak.viewers",  "Followers", "Followers.gained"
+                     , "Views.gained","Average.viewers")
+shift <- which.min(data$Followers.gained)
+data_log_all <- data
+data_log_all$Followers.gained <- 
+          data$Followers.gained - data$Followers.gained[shift] + 1
+data_log_all[, numeric_columns] <- log(data_log_all[, numeric_columns])
+
+
+#-----------------------------------------------
+# 資料分割 (Train/Test)
+#-----------------------------------------------
+set.seed(123)
+train_index <- sample(seq_len(nrow(data)), size = nrow(data)/5)
+train_data <- data[train_index, ]
+test_data <- data[-train_index, ]
+
+train_data_log_y <- data_log_y[train_index, ]
+test_data_log_y <- data_log_y[-train_index, ]
+
+train_data_log_all <- data_log_all[train_index, ]
+test_data_log_all <- data_log_all[-train_index, ]
+
+
+y_train <- train_data$Average.viewers
+x_train <- model.matrix(Average.viewers ~ ., data = train_data)[, -1]
+
+y_train_log_y <- train_data_log_y$Average.viewers
+x_train_log_y <- model.matrix(Average.viewers ~ .
+                              , data = train_data_log_y)[, -1]
+
+y_train_log_all <- train_data_log_all$Average.viewers
+x_train_log_all <- model.matrix(Average.viewers ~ .
+                                , data = train_data_log_all)[, -1]
+
+y_test <- test_data$Average.viewers
+x_test <- model.matrix(Average.viewers ~ ., data = test_data)[, -1]
+
+y_test_log_y <- test_data_log_y$Average.viewers
+x_test_log_y <- model.matrix(Average.viewers ~ .
+                             , data = test_data_log_y)[, -1]
+
+y_test_log_all <- test_data_log_all$Average.viewers
+x_test_log_all <- model.matrix(Average.viewers ~ .
+                               , data = test_data_log_all)[, -1]
+
+#-----------------------------------------------
+# 模型建立與評估
+#-----------------------------------------------
+
+
+```
+
+### 先用原始data做linear regression:
+
+```{r echo=FALSE}
+# (1) 線性回歸
+# 定義 MSE 函數
+# (1) 線性回歸
+lm_model <- lm(Average.viewers ~ ., data = train_data)
+lm_pred <- predict(lm_model, newdata = test_data)
+lm_mse <- mse(y_test, lm_pred)
+lm_r_squared <- cor(lm_pred, y_test)^2
+summary(lm_model)
+
+cat("Linear Regression MSE:", lm_mse, "\n")
+cat("Linear Regression R^2:", lm_r_squared, "\n")
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Linear Regression MSE**: 62544865
+
+-   **Linear Regression R²**: 0.407362
+
+整體來看，模型的 **R² 為
+40.73%**，表示解釋力較低，對目標變數的變異解釋有限。此外，MSE
+較大，顯示模型預測誤差較高。
+
+### **結論**：
+
+1.  **主要顯著變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：係數
+        **9.839e-06**，顯著正向影響（p \< 0.001）。
+
+    -   **串流時間 (Stream.time.minutes.)**：係數
+        **-2.667e-02**，顯著負向影響（p \< 0.001）。
+
+    -   **最高觀看人數 (Peak.viewers)**：係數
+        **3.461e-02**，正向影響顯著（p \< 0.001）。
+
+    -   **追隨者 (Followers)**：係數 **-1.826e-03**，負向影響顯著（p \<
+        0.01）。
+
+    -   **新增追隨者 (Followers.gained)**：係數
+        **5.477e-03**，顯著正向影響（p \< 0.001）。
+
+2.  **影響不顯著的變數**：
+
+    -   **觀看次數增長 (Views.gained)** 和 **語言標籤**（如
+        French、Korean、Others 等）影響力不顯著，p 值均大於 0.05。\
+    -   **合作夥伴標籤 (PartneredTrue)** 和 **成人內容標籤
+        (MatureTrue)** 也不顯著。
+
+\newpage
+
+### 將Average.viewers對數轉換之後，做linear regression:
+
+```{r echo=FALSE}
+
+lm_model_log_y <- lm(Average.viewers ~ ., data = train_data_log_y)
+lm_pred_log_y <- predict(lm_model_log_y, newdata = test_data_log_y)
+lm_mse_log_y <- mse(y_test_log_y, lm_pred_log_y)
+lm_r_squared_log_y <- cor(lm_pred_log_y, y_test_log_y)^2
+
+summary(lm_model_log_y)
+cat("Linear Regression MSE:", lm_mse_log_y, "\n")
+cat("Linear Regression R^2:", lm_r_squared_log_y, "\n")
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Linear Regression MSE**: 0.3507433
+
+-   **Linear Regression R²**: 0.6601654
+
+整體來看，線性回歸在 **log_y** 資料轉換下的 **R² 為
+66.01%**，表示模型能解釋約 65% 的目標變數變異，預測誤差相對較高。
+
+### **結論**：
+
+1.  **主要顯著變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：係數
+        **1.342e-09**，對結果有顯著正向影響（p \< 0.001）。
+
+    -   **串流時間 (Stream.time.minutes.)**：係數
+        **-6.508e-06**，對結果有顯著負向影響（p \< 0.001）。
+
+    -   **最高觀看人數 (Peak.viewers)**：係數
+        **2.037e-06**，對結果有輕微正向影響（p \< 0.05）。
+
+2.  **影響不顯著的變數**：
+
+    -   **追隨者總數 (Followers)**、**新增追隨者 (Followers.gained)** 和
+        **觀看次數增長 (Views.gained)** 等變數的 p 值均大於
+        0.05，影響力不顯著。
+
+    -   語言標籤變數（如 **French, Korean, Portuguese, Russian,
+        Spanish**）同樣不顯著。
+
+\newpage
+
+### 將data所有變數都log轉換之後，做linear regression:
+
+```{r echo=FALSE}
+lm_model_log_all <- lm(Average.viewers ~ ., data = train_data_log_all)
+lm_pred_log_all <- predict(lm_model_log_all, newdata = test_data_log_all)
+lm_mse_log_all <- mse(y_test_log_all, lm_pred_log_all)
+lm_r_squared_log_all <- cor(lm_pred_log_all, y_test_log_all)^2
+
+summary(lm_model_log_all)
+cat("Linear Regression MSE:", lm_mse_log_all, "\n")
+cat("Linear Regression R^2:", lm_r_squared_log_all, "\n")
+
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Linear Regression MSE**: 0.01791482
+
+-   **Linear Regression R²**: 0.9798498
+
+模型的 **R² 為 97.98%**，表示線性回歸在 **log_all**
+資料轉換下具有非常高的解釋力，預測誤差也非常小。
+
+------------------------------------------------------------------------
+
+### **結論**：
+
+1.  **主要顯著變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：係數
+        **1.0169**，對預測結果有顯著正向影響（p \< 0.001）。
+
+    -   **串流時間 (Stream.time.minutes.)**：係數
+        **-0.9954**，對結果有顯著負向影響（p \< 0.001）。
+
+    -   **最高觀看人數 (Peak.viewers)**：係數
+        **-0.0260**，負向影響顯著（p \< 0.05）。
+
+2.  **影響力不顯著的變數**：
+
+    -   **追隨者 (Followers)**、**新增追隨者
+        (Followers.gained)**、**觀看次數增長(Views.gained)**等變數p值大於0.05，影響不顯著。
+
+    -   語言變數（如 **LanguageFrench**、**LanguageKorean**
+        等）影響力也不顯著。
+
+------------------------------------------------------------------------
+
+### **重點結論**
+
+-   **觀看時間** 是主要正向影響因素，顯著提升預測結果。\
+-   **串流時間過長** 和 **最高觀看人數** 對結果有顯著的負向影響。\
+-   模型表現優異，R² 高達 **98.48%**，解釋力極強，誤差極小。
+
+\newpage
+
+## 2.Ridge Regression:
+
+原始data:
+
+```{r echo=FALSE}
+# (2) Ridge 回歸
+##no log
+x_train_scale <- scale(x_train)
+y_train_scale <- scale(y_train)
+x_test_scale <- scale(x_test)
+y_test_scale <- scale(y_test)
+
+cv_ridge <- cv.glmnet(x_train_scale, y_train_scale, alpha = 0)
+ridge_model <- glmnet(x_train_scale, y_train_scale, alpha = 0)
+ridge_pred <- predict(ridge_model, newx = x_test_scale, s = cv_ridge$lambda.min)
+ridge_mse <- mse(y_test_scale, ridge_pred)
+ridge_r_squared <- cor(ridge_pred, y_test_scale)^2
+ridge_coefficients <- coef(ridge_model, s = cv_ridge$lambda.min)
+print(ridge_coefficients)
+```
+
+```{r echo=FALSE}
+plot(ridge_model, xvar = "lambda")
+```
+
+```{r echo=FALSE}
+cat("Ridge MSE:", ridge_mse, "\n")
+cat("Ridge R^2:", ridge_r_squared, "\n")
+```
+
+**模型評估指標與結果in test data**
+
+-   Ridge MSE: 0.6026445
+
+    Ridge R\^2: 0.3975609
+
+    整體來看，Ridge提供的R²與MSE顯示模型具有一定的預測力，但反而不如lm的效果(透過R\^2比較)。
+
+-   
+
+    ### **結論**：
+
+1.  **主要正向影響變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：影響最大，正向提升效果。
+
+    -   **新增追隨者 (Followers.gained)** 和 **最高觀看人數
+        (Peak.viewers)**：對效果有正向貢獻。
+
+2.  **主要負向影響變數**：
+
+    -   **串流時間 (Stream.time.minutes.)**：時間太長反而可能降低效果。
+
+    -   **總追隨者數 (Followers)**：與預測值呈負相關。
+
+    -   **成人內容標籤 (MatureTrue)**：略微降低成效。
+
+3.  **語言變數影響小**：
+
+    -   **French** 和 **Russian** 有輕微負面影響。
+
+    -   **Others** 和 **Spanish** 有小幅正向影響。
+
+\newpage
+
+### 對Y取 log
+
+```{r echo=FALSE}
+##log_y
+x_train_log_y_scale <- scale(x_train_log_y)
+y_train_log_y_scale <- scale(y_train_log_y)
+x_test_log_y_scale <- scale(x_test_log_y)
+y_test_log_y_scale <- scale(y_test_log_y)
+
+cv_ridge_log_y <- cv.glmnet(x_train_log_y_scale, y_train_log_y_scale
+                            , alpha = 0)
+ridge_log_y_model <- glmnet(x_train_log_y_scale,y_train_log_y_scale
+                            , alpha = 0)
+ridge_log_y_pred <- predict(ridge_log_y_model, newx = x_test_log_y_scale
+                            , s = cv_ridge_log_y$lambda.min)
+ridge_log_y_mse <- mse(y_test_log_y_scale, ridge_log_y_pred)
+ridge_log_y_r_squared <- cor(ridge_log_y_pred,y_test_log_y_scale)^2
+
+ridge_log_y_coefficients <- coef(ridge_log_y_model, s = cv_ridge_log_y$lambda.min)
+print(ridge_log_y_coefficients)
+plot(ridge_log_y_model, xvar = "lambda")
+
+cat("Ridge_log_y_MSE:", ridge_log_y_mse, "\n")
+cat("Ridge_log_y_R^2:", ridge_log_y_r_squared, "\n")
+
+
+
+
+#-------------------------------------------------------------
+
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Ridge MSE**: 0.3135838
+
+    **Ridge R²**: 0.6865094
+
+    整體來看，Ridge 回歸的 R² 顯示模型有良好的預測力，解釋力達
+    66.65%。相較於前述其他模型，Ridge 在此資料下表現穩定。
+
+### **結論**：
+
+1.  **主要正向影響變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：係數
+        **0.3870**，對預測值有顯著正向貢獻，是主要正向影響變數。
+
+    -   **觀看次數增長 (Views.gained)**：係數
+        **0.1230**，對目標變數有中等正向影響。
+
+    -   **語言 (LanguageRussian, 0.0359)** 和 **葡萄牙語
+        (LanguagePortuguese, 0.0262)**：對結果帶來小幅正向影響。
+
+2.  **主要負向影響變數**：
+
+    -   **串流時間 (Stream.time.minutes.)**：係數
+        **-0.4256**，顯示過長的串流時間對結果有明顯負面影響。
+
+    -   **成人內容標籤 (MatureTrue)**：係數
+        **-0.0184**，略微抑制預測結果。
+
+    -   **韓文語言標籤 (LanguageKorean)**：係數
+        **-0.0155**，有輕微負面影響。
+
+3.  **影響較小的變數**：
+
+    -   **追隨者總數 (Followers, 0.0148)** 和 **新增追隨者
+        (Followers.gained, 0.0380)**：影響力較小但呈正向。
+
+    -   **語言 (LanguageOthers)**：係數
+        **-0.0093**，影響極小但略為負向。
+
+\newpage
+
+### 對所有變數取log:
+
+```{r echo=FALSE}
+# 第三種 regression：對所有數值變數都取log (data_log_all)
+#-------------------------------------------------------------
+##log_all
+x_train_log_all_scale <- scale(x_train_log_all)
+y_train_log_all_scale <- scale(y_train_log_all)
+x_test_log_all_scale <- scale(x_test_log_all)
+y_test_log_all_scale <- scale(y_test_log_all)
+
+cv_ridge_log_all <- cv.glmnet(x_train_log_all_scale, y_train_log_all_scale
+                              , alpha = 0)
+ridge_log_all_model <- glmnet(x_train_log_all_scale, y_train_log_all_scale
+                              , alpha = 0)
+ridge_log_all_pred <- predict(ridge_log_all_model, newx = x_test_log_all_scale
+                              , s = cv_ridge_log_all$lambda.min)
+ridge_log_all_mse <- mse(y_test_log_all_scale, ridge_log_all_pred)
+ridge_log_all_r_squared <- cor(ridge_log_all_pred, y_test_log_all_scale)^2
+ridge_log_all_coefficients <- coef(ridge_log_all_model, s = cv_ridge_log_all$lambda.min)
+print(ridge_log_all_coefficients)
+plot(ridge_log_all_model, xvar = "lambda")
+cat("Ridge_log_all_MSE:", ridge_log_all_mse, "\n")
+cat("Ridge_log_all_R^2:", ridge_log_all_r_squared, "\n")
+
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Ridge MSE**: 0.04079833
+
+-   **Ridge R²**: 0.966789
+
+整體來看，Ridge 回歸在 **log_all** 資料轉換下表現極佳，R²
+達**96.67%**，表示模型能有效解釋目標變數的變異，預測力非常高。
+
+### **結論**：
+
+1.  **主要正向影響變數**：
+
+    -   **觀看時間
+        (Watch.time.Minutes.)**：係數**0.5959**，是影響效果最大的正向變數，表示觀看時間增加有助於提升預測結果。
+
+    -   **韓文語言標籤 (LanguageKorean)**：係數
+        **0.0335**，對結果有明顯正向影響。
+
+    -   **俄語標籤 (LanguageRussian)**：係數
+        **0.0171**，帶來小幅正向貢獻。
+
+    -   **觀看次數增長 (Views.gained, 0.0731)** 和 **追隨者數
+        (Followers, 0.0791)**：有正向影響，但幅度較小。
+
+2.  **主要負向影響變數**：
+
+    -   **串流時間 (Stream.time.minutes.)**：係數
+        **-0.5952**，是最主要的負向影響因素，表示串流時間過長會抑制效果。
+
+    -   **法語標籤 (LanguageFrench)**：係數
+        **-0.0036**，影響極小但呈負向關係。
+
+3.  **影響微小的變數**：
+
+    -   **成人內容標籤 (MatureTrue)** 和 **合作夥伴標籤
+        (PartneredTrue)**：係數接近 0，影響力很小。
+
+    -   **其他語言標籤 (LanguageOthers)** 和 **葡語
+        (LanguagePortuguese)**：係數非常接近 0，影響可忽略。
+
+\newpage
+
+## 3.Lasso Regression:
+
+### 原始data:
+
+```{r echo=FALSE}
+## no log
+cv_lasso <- cv.glmnet(x_train_scale, y_train_scale, alpha = 1)
+lasso_model <- glmnet(x_train_scale, y_train_scale, alpha = 1)
+lasso_pred <- predict(lasso_model, newx = x_test_scale, s = cv_lasso$lambda.min)
+lasso_mse <- mse(y_test_scale, lasso_pred)
+lasso_r_squared <- cor(lasso_pred, y_test_scale)^2
+lasso_coefficients <- coef(lasso_model, s = cv_lasso$lambda.min)
+print(lasso_coefficients)
+plot(lasso_model, xvar = "lambda")
+cat("Lasso MSE:", lasso_mse, "\n")
+cat("Lasso R^2:", lasso_r_squared, "\n")
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Lasso MSE**: 0.592212
+
+-   **Lasso R²**: 0.4107107
+
+整體來看，Lasso 回歸的 R² 為 **0.4107**，解釋力較低，模型效果不如 Ridge
+回歸及其他模型。此外，Lasso 的特性導致部分變數係數被壓縮為
+**0**，即被剔除為不重要的變數。
+
+### **結論**：
+
+1.  **主要正向影響變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：係數
+        **0.4278**，是模型中主要的正向影響變數。
+
+    -   **新增追隨者 (Followers.gained)**：係數
+        **0.2318**，對預測結果有顯著正向貢獻。
+
+    -   **最高觀看人數 (Peak.viewers)**：係數
+        **0.2134**，同樣對目標變數產生正向影響。
+
+2.  **主要負向影響變數**：
+
+    -   **串流時間 (Stream.time.minutes.)**：係數
+        **-0.2376**，表示串流時間過長可能對效果有負向影響。
+
+    -   **法語標籤 (LanguageFrench)**：係數
+        **-0.0064**，對預測結果有輕微負向影響。
+
+3.  **被剔除的變數**：
+
+    以下變數的係數被壓縮為 **0**，Lasso 認為它們對預測結果不重要：
+
+    -   **Followers (追隨者總數)**
+
+    -   **觀看次數增長 (Views.gained)**
+
+    -   **合作夥伴標籤 (PartneredTrue)**
+
+    -   **成人內容標籤 (MatureTrue)**
+
+    -   **韓文、其他語言、葡語、俄語、西語標籤**
+
+\newpage
+
+### 對Y取log:
+
+```{r echo = FALSE}
+## log_y
+x_train_log_y_scale <- scale(x_train_log_y)
+y_train_log_y_scale <- scale(y_train_log_y)
+x_test_log_y_scale <- scale(x_test_log_y)
+y_test_log_y_scale <- scale(y_test_log_y)
+
+cv_lasso_log_y <- cv.glmnet(x_train_log_y_scale, y_train_log_y_scale, alpha = 1)
+lasso_log_y_model <- glmnet(x_train_log_y_scale, y_train_log_y_scale, alpha = 1)
+lasso_log_y_pred <- predict(lasso_log_y_model, newx = x_test_log_y_scale
+                            , s = cv_lasso_log_y$lambda.min)
+lasso_log_y_mse <- mse(y_test_log_y_scale, lasso_log_y_pred)
+lasso_log_y_r_squared <- cor(lasso_log_y_pred, y_test_log_y_scale)^2
+lasso_log_y_coefficients <- coef(lasso_log_y_model, s = cv_lasso_log_y$lambda.min)
+print(lasso_log_y_coefficients)
+plot(lasso_log_y_model, xvar = "lambda")
+cat("Lasso_log_y_MSE:", lasso_log_y_mse, "\n")
+cat("Lasso_log_y_R^2:", lasso_log_y_r_squared, "\n")
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Lasso MSE**: 0.3176313
+
+-   **Lasso R²**: 0.6837223
+
+整體來看，Lasso 回歸在 **log_y** 資料轉換下的 R² 為
+**68.37%**，顯示模型具有中等偏高的解釋力，但仍略低於 Ridge 回歸的效果。
+
+### **結論**：
+
+1.  **主要正向影響變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：係數
+        **0.5519**，是影響結果最主要的正向變數。
+
+    -   **觀看次數增長 (Views.gained)**：係數
+        **0.0246**，雖然影響較小，但仍呈現正向貢獻。
+
+2.  **主要負向影響變數**：
+
+    -   **串流時間 (Stream.time.minutes.)**：係數
+        **-0.4644**，顯示過長的串流時間對預測結果有顯著負面影響。
+
+3.  **被剔除的變數**：
+
+    Lasso 回歸將部分變數的係數壓縮為 **0**，這些變數被模型判定為不重要：
+
+    -   **Followers (追隨者總數)**
+
+    -   **新增追隨者 (Followers.gained)**
+
+    -   **合作夥伴標籤 (PartneredTrue)**
+
+    -   **成人內容標籤 (MatureTrue)**
+
+    -   **語言標籤
+        (French、Korean、Others、Portuguese、Russian、Spanish)**
+
+雖然模型具有不錯的解釋力（R² 為 68.21%），但相較 Ridge 模型，Lasso
+的表現略遜一籌。
+
+\newpage
+
+### 對全部變數都取log:
+
+```{r echo = FALSE}
+
+## log_all
+x_train_log_all_scale <- scale(x_train_log_all)
+y_train_log_all_scale <- scale(y_train_log_all)
+x_test_log_all_scale <- scale(x_test_log_all)
+y_test_log_all_scale <- scale(y_test_log_all)
+
+cv_lasso_log_all <- cv.glmnet(x_train_log_all_scale, y_train_log_all_scale,
+                              alpha = 1)
+lasso_log_all_model <- glmnet(x_train_log_all_scale, y_train_log_all_scale
+                              , alpha = 1)
+lasso_log_all_pred <- predict(lasso_log_all_model, newx = x_test_log_all_scale
+                              , s = cv_lasso_log_all$lambda.min)
+lasso_log_all_mse <- mse(y_test_log_all_scale, lasso_log_all_pred)
+lasso_log_all_r_squared <- cor(lasso_log_all_pred, y_test_log_all_scale)^2
+lasso_log_all_coefficients <- coef(lasso_log_all_model, s = cv_lasso_log_all$lambda.min)
+print(lasso_log_all_coefficients)
+plot(lasso_log_all_model, xvar = "lambda")
+cat("Lasso_log_all_MSE:", lasso_log_all_mse, "\n")
+cat("Lasso_log_all_R^2:", lasso_log_all_r_squared, "\n")
+
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Lasso MSE**: 0.02256189
+
+-   **Lasso R²**: 0.9789481
+
+整體來看，Lasso 回歸在 **log_all** 資料轉換下表現非常優異，R² 達
+**97.89%**，顯示模型幾乎可以完美解釋目標變數的變異，預測力極高。
+
+### **結論**：
+
+1.  **主要正向影響變數**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**：係數
+        **0.7870**，是最主要的正向影響因素，對結果有顯著貢獻。
+
+    -   **追隨者總數 (Followers)**：係數
+        **0.0099**，雖然影響力較小，但仍呈現正向效果。
+
+    -   **韓文語言標籤 (LanguageKorean)**：係數
+        **0.0051**，對結果有輕微正向影響。
+
+    -   **觀看次數增長 (Views.gained)**：係數
+        **0.0001**，影響極小但呈正向關係。
+
+2.  **主要負向影響變數**：
+
+    -   **串流時間
+        (Stream.time.minutes.)**：係數**-0.6986**，是主要的負向影響變數，表示過長的串流時間會顯著抑制預測結果。
+
+3.  **被剔除的變數**：
+
+    Lasso 模型將以下變數的係數壓縮為
+    **0**，表示這些變數對預測結果幾乎沒有貢獻：
+
+    -   **最高觀看人數 (Peak.viewers)**
+
+    -   **新增追隨者 (Followers.gained)**
+
+    -   **合作夥伴標籤 (PartneredTrue)**
+
+    -   **成人內容標籤 (MatureTrue)**
+
+    -   **語言標籤 (French、Others、Portuguese、Russian、Spanish)**
+
+整體而言，Lasso 在 log_all 資料轉換下表現極佳，R² 高達
+**98.45%**，模型預測力非常強。
+
+\newpage
+
+## 4.Decision Tree:
+
+### 原始data:
+
+```{r echo=FALSE}
+## No log
+tree_model <- rpart(Average.viewers ~ ., data = train_data, method = "anova")
+tree_pred <- predict(tree_model, newdata = test_data)
+tree_mse <- mse(y_test, tree_pred)
+tree_r_squared <- cor(tree_pred, y_test)^2
+cat("Tree MSE:", tree_mse, "\n")
+cat("Tree R^2:", tree_r_squared, "\n")
+
+# 圖形化樹狀模型
+rpart.plot(tree_model)  
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Decision Tree MSE**: 47291791
+
+-   **Decision Tree R²**: 0.5414865
+
+整體來看，決策樹模型的 R² 為
+**54.14%**，解釋力偏低，表示模型能解釋目標變數變異的能力有限。此外，MSE
+也較高，表現不如其他正則化模型（如 Ridge 和 Lasso）。
+
+### **決策樹結構重點解讀**
+
+1.  **主要分裂節點**：
+
+    -   **觀看時間 (Watch.time.Minutes.)**
+        是最重要的分裂變數，並作為根節點，表示觀看時間對預測結果影響最大。
+
+2.  **第二層分裂節點**：
+
+    -   若 **Watch.time.Minutes \< 1.3e+9**，進一步依 **最高觀看人數
+        (Peak.viewers)** 進行分裂。
+
+    -   若 **Watch.time.Minutes ≥ 1.3e+9**，直接預測結果（右側）。
+
+3.  **第三層分裂節點**：
+
+    -   當 **Peak.viewers ≥ 50e+3** 時，分裂依據 **Stream.time.minutes**
+        和 **Watch.time.Minutes** 進行。
+
+    -   當 **Peak.viewers \<
+        16e+3**，結果主要集中在特定節點，顯示較穩定。
+
+\newpage
+
+### 對 Average.viewers 取 log:
+
+```{r echo=FALSE}
+## log_y
+tree_model_log_y <- rpart(Average.viewers ~ ., data = train_data_log_y
+                          , method = "anova")
+tree_pred_log_y <- predict(tree_model_log_y
+                           , newdata = as.data.frame(test_data_log_y))
+tree_mse_log_y <- mse(y_test_log_y, tree_pred_log_y)
+tree_r_squared_log_y <- cor(tree_pred_log_y, y_test_log_y)^2
+cat("Tree_log_y_MSE:", tree_mse_log_y, "\n")
+cat("Tree_log_y_R^2:", tree_r_squared_log_y, "\n")
+rpart.plot(tree_model_log_y)  
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Decision Tree MSE**: 0.2154581
+
+-   **Decision Tree R²**: 0.7513124
+
+整體來看，決策樹在 **log_y** 資料轉換下表現顯著提升，R² 達到
+**75.13%**，表示模型能有效解釋目標變數的變異，預測力較高。此外，MSE 為
+**0.2154**，預測誤差也相對較小。
+
+### **決策樹結構重點解讀**
+
+1.  **主要分裂節點**：
+
+    -   **Peak.viewers \< 17e+3**
+        作為根節點，表示最高觀看人數是影響預測結果的最關鍵變數。
+
+2.  **第二層分裂節點**：
+
+    -   左分支：依據 **Watch.time.Minutes \< 254e+6**
+        進行分裂，表示觀看時間在此區間有重要影響。
+
+    -   右分支：依據 **Watch.time.Minutes \< 680e+6**
+        進行分裂，表示觀看時間對右側分支的預測結果有進一步的影響。
+
+3.  **第三層分裂節點**：
+
+    -   **Stream.time.minutes**
+        成為主要分裂條件，影響模型的預測結果，尤其在不同分支中具有重要判斷力。
+
+### **重點結論**
+
+1.  **主要影響變數**：
+
+    -   **最高觀看人數 (Peak.viewers)**
+        是最關鍵的變數，主導了整個樹的第一層分裂。
+
+    -   **觀看時間 (Watch.time.Minutes)**
+        是次要的主要分裂變數，尤其在不同區間下顯示其影響力。
+
+    -   **串流時間 (Stream.time.minutes)**
+        在第三層分裂節點中扮演了重要角色，影響模型最終預測結果。
+
+2.  **模型表現**：
+
+    -   決策樹在 log_y 資料轉換後解釋力大幅提升（R² =
+        74.15%），預測誤差顯著降低。
+
+    -   根據分裂結構可知，**最高觀看人數** 和 **觀看時間**
+        是影響結果的主要因子，串流時間則進一步調整預測結果。
+
+\newpage
+
+### 對所有變數取log:
+
+```{r echo=FALSE}
+## log_all
+tree_model_log_all <- rpart(Average.viewers ~ ., data = train_data_log_all, method = "anova")
+tree_pred_log_all <- predict(tree_model_log_all, newdata = as.data.frame(test_data_log_all))
+tree_mse_log_all <- mse(y_test_log_all, tree_pred_log_all)
+tree_r_squared_log_all <- cor(tree_pred_log_all, y_test_log_all)^2
+cat("Tree_log_all_MSE:", tree_mse_log_all, "\n")
+cat("Tree_log_all_R^2:", tree_r_squared_log_all, "\n")
+rpart.plot(tree_model_log_all) 
+par(mfrow = c(1,1))
+
+```
+
+### **模型評估指標與結果 in test data**
+
+-   **Decision Tree MSE**: 0.2154581
+
+-   **Decision Tree R²**: 0.7513124
+
+整體來看，決策樹在 **log_all** 資料轉換下的表現非常穩定，R² 達到
+**75.13%**，顯示模型具有良好的解釋力，預測力與 **log_y** 模型相當，且
+MSE 為 **0.2152**，誤差相對較小。
+
+### **決策樹結構重點解讀**
+
+1.  **主要分裂節點**：
+
+    -   **最高觀看人數 (Peak.viewers \< 3.7e+4)**
+        作為根節點，顯示最高觀看人數是影響預測結果的最重要變數。
+
+2.  **第二層分裂節點**：
+
+    -   左分支：依據 **觀看時間 (Watch.time.Minutes. \< 13)**
+        進行分裂，顯示較短的觀看時間在此分支中具有影響力。
+
+    -   右分支：依據 **觀看時間 (Watch.time.Minutes. \<
+        21)**，進一步細分目標變數結果。
+
+3.  **第三層分裂節點**：
+
+    -   **串流時間 (Stream.time.minutes)**
+        是關鍵變數，主要影響左右分支，並在不同的時間區間下持續進行分裂。
+
+### **重點結論**
+
+1.  **主要影響變數**：
+
+    -   **最高觀看人數
+        (Peak.viewers)**：是最關鍵的變數，作為整個樹的根節點。
+
+    -   **觀看時間
+        (Watch.time.Minutes.)**：影響次要分裂，特別是在不同時間區間下影響顯著。
+
+    -   **串流時間
+        (Stream.time.minutes)**：在第三層中成為主要判斷標準，進一步影響預測結果。
+
+2.  **模型表現**：
+
+    -   決策樹在 **log_all** 轉換下表現良好，R² 達到
+        **74.17%**，顯示出穩定的解釋力和預測效果。
+
+\newpage
+
+
+## 5.Random Forest:
+
+原始data:
+
+```{r echo=FALSE}
+set.seed(123)
+
+ntree_values <- c(100, 200, 500)
+mtry_values <- c(2, 3, 4)
+nodesize_values <- c(1, 5, 10)
+
+# 在參數搜尋中紀錄結果
+rf_results <- data.frame(
+  ntree = integer(),
+  mtry = integer(),
+  nodesize = integer(),
+  MSE = numeric(),
+  R_Squared = numeric(),
+  stringsAsFactors = FALSE
+)
+
+best_rf_model <- NULL
+best_rf_r_squared <- -Inf
+best_rf_mse <- Inf
+
+for (ntree in ntree_values) {
+  for (mtry in mtry_values) {
+    for (nodesize in nodesize_values) {
+      rf_model <- randomForest(
+        Average.viewers ~ ., 
+        data = train_data, 
+        ntree = ntree, 
+        mtry = mtry, 
+        nodesize = nodesize
+      )
+      rf_pred <- predict(rf_model, newdata = test_data)
+      
+      current_mse <- mse(y_test, rf_pred)
+      current_r2 <- cor(rf_pred, y_test)^2
+      # 儲存結果
+      rf_results <- rbind(rf_results,
+                          data.frame(ntree = ntree,
+                                     mtry = mtry,
+                                     nodesize = nodesize,
+                                     MSE = current_mse,
+                                     R_Squared = current_r2))
+      if (current_r2 > best_rf_r_squared) {
+        best_rf_r_squared <- current_r2
+        best_rf_model <- rf_model
+        best_rf_mse <- current_mse
+      }
+      }
+    }
+  }
+
+# 視覺化隨機森林參數搜尋結果
+# 1. 熱圖：顯示不同 ntree, mtry 下平均MSE (固定nodesize策略可多次繪圖)
+rf_results_summary <- rf_results %>%
+  group_by(ntree, mtry) %>%
+  summarize(Rs = mean(R_Squared), .groups = "drop")
+
+p_rf_heat <- ggplot(rf_results_summary, aes(x = factor(ntree), y = factor(mtry), fill = Rs)) +
+  geom_tile() +
+  scale_fill_gradient(low = "white", high = "red") +
+  labs(title = "RF: R^2對 ntree 與 mtry 的熱圖",
+       x = "ntree", y = "mtry", fill = "R^2") +
+  theme_minimal()
+
+print(p_rf_heat)
+
+# 2. 折線圖：比較不同 nodesize 下 ntree 與 R^2 的變化
+for (nsize in unique(rf_results$nodesize)) {
+  subset_data <- rf_results %>% filter(nodesize == nsize)
+  
+  p_rf_line <- ggplot(subset_data, aes(x = ntree, y = MSE, color = factor(mtry), group = mtry)) +
+    geom_line() +
+    geom_point() +
+    labs(title = paste("RF: R^2 vs ntree (nodesize =", nsize, ")"),
+         x = "ntree", y = "R^2", color = "mtry") +
+    theme_minimal()
+  print(p_rf_line)
+}
+
+cat("Best Random Forest Model:\n")
+print(best_rf_model)
+cat("Best RF MSE:", best_rf_mse, "\n")
+cat("Best RF R^2:", best_rf_r_squared, "\n")
+
+
+```
+
+**模型表現指標**
+
+-   透過不同的 ntree、mtry 等組合進行測試，選擇與R²表現最佳的模型。
+
+-   最佳模型的設定為：
+
+    -ntree = 500 -mtry = 3
+
+    最終得到： -Best RF MSE: 17835864 -Best RF R\^2: 0.731589
+    現在的最佳RF模型R²達0.73左右，顯示模型能解釋超過七成的觀眾平均值變異，預測能力有顯著提高。
+
+**參數影響**
+
+1.  **ntree** ：
+
+    從R^2對ntree的關係圖看出，適度增加ntree可增加R^2。ntree=500時達到最佳表現。
+
+2.  **mtry** ：
+
+    mtry=3在本例中表現最佳，可能表示該資料中最有用的特徵組合在小規模選擇下比較容易突顯，降低overfitting的可能。
+
+### 結論
+
+透過多次嘗試(ntree, mtry)的組合，找出一組能顯著改善模型表現的random
+forest模型，R²提升至約0.73，MSE顯著降低。
+
+此結果顯示：
+
+-   random forest在此資料中確實有助提升預測準確度與模型解釋度。
+
+-   優化參數(ntree、mtry)對模型效果有明顯影響。
+
+\newpage
+
+對 Average.viewers 取 log:
+
+```{r echo=FALSE}
+#---------------------------------------
+# 第二種 regression：只對 Average.viewers 取 log (data_log_y)
+#---------------------------------------
+set.seed(123)
+
+ntree_values <- c(100, 200, 500)
+mtry_values <- c(2, 3, 4)
+nodesize_values <- c(1, 5, 10)
+
+# 在參數搜尋中紀錄結果
+rf_results_log_y <- data.frame(
+  ntree = integer(),
+  mtry = integer(),
+  nodesize = integer(),
+  MSE_log_y = numeric(),
+  R_Squared_log_y = numeric(),
+  stringsAsFactors = FALSE
+)
+
+best_rf_r_squared_log_y <- -Inf
+
+for (ntree in ntree_values) {
+  for (mtry in mtry_values) {
+    for (nodesize in nodesize_values) {
+      rf_model_log_y <- randomForest(
+        Average.viewers ~ ., 
+        data = train_data_log_y, 
+        ntree = ntree, 
+        mtry = mtry, 
+        nodesize = nodesize
+      )
+      rf_pred_log_y <- predict(rf_model_log_y, newdata = test_data_log_y)
+      
+      current_mse_log_y <- mse(y_test_log_y, rf_pred_log_y)
+      current_r2_log_y <- cor(rf_pred_log_y, y_test_log_y)^2
+      # 儲存結果
+      rf_results_log_y <- rbind(rf_results_log_y,
+                                data.frame(ntree = ntree,
+                                           mtry = mtry,
+                                           nodesize = nodesize,
+                                           MSE_log_y = current_mse_log_y,
+                                           R_Squared_log_y = current_r2_log_y))
+      if (current_r2_log_y > best_rf_r_squared_log_y) {
+        best_rf_r_squared_log_y <- current_r2_log_y
+        best_rf_model_log_y <- rf_model_log_y
+        best_rf_mse_log_y <- current_mse_log_y
+      }
+      }
+    }
+  }
+
+# 視覺化隨機森林參數搜尋結果
+# 1. 熱圖：顯示不同 ntree, mtry 下平均MSE (固定nodesize策略可多次繪圖)
+rf_results_summary_log_y <- rf_results_log_y %>%
+  group_by(ntree, mtry) %>%
+  summarize(Rs = mean(R_Squared_log_y), .groups = "drop")
+
+p_rf_heat_log_y <- ggplot(rf_results_summary_log_y, aes(x = factor(ntree), y = factor(mtry), fill = Rs)) +
+  geom_tile() +
+  scale_fill_gradient(low = "white", high = "red") +
+  labs(title = "RF: R^2對 ntree 與 mtry 的熱圖(logy)",
+       x = "ntree", y = "mtry", fill = "R^2") +
+  theme_minimal()
+
+print(p_rf_heat_log_y)
+
+# 2. 折線圖：比較不同 nodesize 下 ntree 與 R^2 的變化
+for (nsize in unique(rf_results$nodesize)) {
+  subset_data_log_y <- rf_results_log_y %>% filter(nodesize == nsize)
+  
+  p_rf_line_log_y <- ggplot(subset_data_log_y, aes(x = ntree, y = MSE_log_y, color = factor(mtry), group = mtry)) +
+    geom_line() +
+    geom_point() +
+    labs(title = paste("RF: R^2 vs ntree (nodesize =", nsize, "),(log y)"),
+         x = "ntree", y = "R^2", color = "mtry") +
+    theme_minimal()
+  print(p_rf_line_log_y)
+}
+
+cat("Best Random Forest Model with response taking log:\n")
+print(best_rf_model_log_y)
+cat("Best RF MSE:", best_rf_mse_log_y, "\n")
+cat("Best RF R^2:", best_rf_r_squared_log_y, "\n")
+
+```
+
+**模型表現指標**
+
+-   透過不同的 ntree、mtry 等組合進行測試，選擇與R²表現最佳的模型。
+
+-   最佳模型的設定為：
+
+    -ntree = 500 -mtry = 4
+
+    最終得到： -Best RF MSE: 0.1322919 -Best RF R\^2: 0.8659666
+    現在的最佳RF模型R²達0.86左右，顯示模型能解釋超過八成的觀眾平均值變異，預測能力比未取log更高。
+
+**參數影響**
+相同的，適度增加ntree可增加R\^2。ntree=500時達到最佳表現。mtry=4在本例中表現最佳。
+
+### 結論
+
+透過多次嘗試(ntree, mtry)的組合，找出一組能顯著改善模型表現的random
+forest模型，R²提升至約0.86。
+
+\newpage
+
+對所有變數取log:
+
+```{r echo=FALSE}
+#---------------------------------------
+# 第三種 regression：對所有數值變數皆取 log (data_log_all)
+#---------------------------------------
+set.seed(123)
+
+ntree_values <- c(100, 200, 500)
+mtry_values <- c(2, 3, 4)
+nodesize_values <- c(1, 5, 10)
+
+# 在參數搜尋中紀錄結果
+rf_results_log_all <- data.frame(
+  ntree = integer(),
+  mtry = integer(),
+  nodesize = integer(),
+  MSE_log_all = numeric(),
+  R_Squared_log_all = numeric(),
+  stringsAsFactors = FALSE
+)
+
+best_rf_r_squared_log_all <- -Inf
+
+for (ntree in ntree_values) {
+  for (mtry in mtry_values) {
+    for (nodesize in nodesize_values) {
+      rf_model_log_all <- randomForest(
+        Average.viewers ~ ., 
+        data = train_data_log_all, 
+        ntree = ntree, 
+        mtry = mtry, 
+        nodesize = nodesize
+      )
+      rf_pred_log_all <- predict(rf_model_log_all, newdata = test_data_log_all)
+      
+      current_mse_log_all <- mse(y_test_log_all, rf_pred_log_all)
+      current_r2_log_all <- cor(rf_pred_log_all, y_test_log_all)^2
+      # 儲存結果
+      rf_results_log_all <- rbind(rf_results_log_all,
+                                data.frame(ntree = ntree,
+                                           mtry = mtry,
+                                           nodesize = nodesize,
+                                           MSE_log_all = current_mse_log_all,
+                                           R_Squared_log_all = current_r2_log_all))
+      if (current_r2_log_all > best_rf_r_squared_log_all) {
+        best_rf_r_squared_log_all <- current_r2_log_all
+        best_rf_model_log_all <- rf_model_log_all
+        best_rf_mse_log_all <- current_mse_log_all
+      }
+      }
+    }
+  }
+
+# 視覺化隨機森林參數搜尋結果
+# 1. 熱圖：顯示不同 ntree, mtry 下平均MSE (固定nodesize策略可多次繪圖)
+rf_results_summary_log_all <- rf_results_log_all %>%
+  group_by(ntree, mtry) %>%
+  summarize(Rs = mean(R_Squared_log_all), .groups = "drop")
+
+p_rf_heat_log_all <- ggplot(rf_results_summary_log_all, aes(x = factor(ntree), y = factor(mtry), fill = Rs)) +
+  geom_tile() +
+  scale_fill_gradient(low = "white", high = "red") +
+  labs(title = "RF: R^2對 ntree 與 mtry 的熱圖(logy)",
+       x = "ntree", y = "mtry", fill = "R^2") +
+  theme_minimal()
+
+print(p_rf_heat_log_all)
+
+# 2. 折線圖：比較不同 nodesize 下 ntree 與 R^2 的變化
+for (nsize in unique(rf_results$nodesize)) {
+  subset_data_log_all <- rf_results_log_all %>% filter(nodesize == nsize)
+  
+  p_rf_line_log_all <- ggplot(subset_data_log_all, aes(x = ntree, y = MSE_log_all, color = factor(mtry), group = mtry)) +
+    geom_line() +
+    geom_point() +
+    labs(title = paste("RF: R^2 vs ntree (nodesize =", nsize, "),(log y)"),
+         x = "ntree", y = "R^2", color = "mtry") +
+    theme_minimal()
+  print(p_rf_line_log_all)
+}
+
+cat("Best Random Forest Model with response taking log:\n")
+print(best_rf_model_log_all)
+cat("Best RF MSE:", best_rf_mse_log_all, "\n")
+cat("Best RF R^2:", best_rf_r_squared_log_all, "\n")
+```
+
+**模型表現指標**
+
+-   透過不同的 ntree、mtry 等組合進行測試，選擇與R²表現最佳的模型。
+
+-   最佳模型的設定為：
+
+    -ntree = 500 -mtry = 4
+
+    最終得到： -Best RF MSE: 0.1332607 -Best RF R\^2: 0.8643676
+    現在的最佳RF模型R²達0.86左右，顯示模型能解釋超過八成的觀眾平均值變異，預測能力比未取log更高，但稍低於只對y取log的R²。
+
+**參數影響**
+相同的，適度增加ntree可增加R\^2。ntree=500時達到最佳表現。mtry=4在本例中表現最佳。
+
+### 結論
+
+透過多次嘗試(ntree, mtry)的組合，找出一組能顯著改善模型表現的random
+forest模型，R²提升至約0.86。
+
+\pagebreak
+
+## 6.Boosting:
+
+原始data:
+
+```{r echo=FALSE}
+set.seed(123)
+train_matrix <- xgb.DMatrix(data = x_train, label = y_train)
+test_matrix <- xgb.DMatrix(data = x_test, label = y_test)
+
+param_grid <- expand.grid(
+  eta = c(0.01, 0.1, 0.3),
+  max_depth = c(3, 6, 9),
+  subsample = c(0.5, 0.7, 1),
+  colsample_bytree = c(0.5, 0.7, 1)
+)
+best_xgb_model <- NULL
+best_xgb_r_squared <- -Inf
+best_xgb_mse <- Inf
+
+# 紀錄xgb結果
+xgb_results <- data.frame(
+  eta = numeric(),
+  max_depth = numeric(),
+  subsample = numeric(),
+  colsample_bytree = numeric(),
+  MSE = numeric(),
+  R_Squared = numeric(),
+  stringsAsFactors = FALSE
+)
+
+for (i in 1:nrow(param_grid)) {
+  params <- list(
+    objective = "reg:squarederror",
+    eta = param_grid$eta[i],
+    max_depth = param_grid$max_depth[i],
+    subsample = param_grid$subsample[i],
+    colsample_bytree = param_grid$colsample_bytree[i]
+  )
+  
+  xgb_model <- xgboost(
+    params = params,
+    data = train_matrix,
+    nrounds = 100,
+    verbose = 0
+  )
+  xgb_pred <- predict(xgb_model, newdata = test_matrix)
+  xgb_mse <- mse(y_test, xgb_pred)
+  xgb_r_squared <- cor(xgb_pred, y_test)^2
+  
+  xgb_results <- rbind(
+    xgb_results,
+    data.frame(eta = params$eta,
+               max_depth = params$max_depth,
+               subsample = params$subsample,
+               colsample_bytree = params$colsample_bytree,
+               MSE = xgb_mse,
+               R_Squared = xgb_r_squared)
+  )
+  
+  if (xgb_r_squared > best_xgb_r_squared) {
+    best_xgb_r_squared <- xgb_r_squared
+    best_xgb_model <- xgb_model
+    best_xgb_mse <- xgb_mse
+  }
+  
+}
+
+cat("Best XGBoost MSE:", best_xgb_mse, "\n")
+cat("Best XGBoost R^2:", best_xgb_r_squared, "\n")
+
+# XGBoost 特徵重要度
+importance <- xgb.importance(model = best_xgb_model)
+
+print(importance)
+
+xgb.plot.importance(importance)
+
+
+
+
+
+# 將XGBoost的結果以熱圖呈現 (例如挑選subsample=0.7, colsample_bytree=0.7)
+sub_val <- 0.7
+col_val <- 0.7
+xgb_sub <- xgb_results %>%
+  filter(subsample == sub_val, colsample_bytree == col_val)
+
+p_xgb_heat <- ggplot(xgb_sub, aes(x = factor(eta), y = factor(max_depth), fill = R_Squared)) +
+  geom_tile() +
+  scale_fill_gradient(low = "white", high = "blue") +
+  labs(title = paste("XGBoost: R^2 熱圖 (subsample =", sub_val, ", colsample_bytree =", col_val, ")"),
+       x = "eta", y = "max_depth", fill = "R^2") +
+  theme_minimal()
+
+
+```
+
+**模型表現(test)**
+
+-   **最佳XGBoost結果**：\
+    對不同的參數 (eta、max_depth、subsample、colsample_bytree)
+    進行比較，最終挑選出能讓R²與MSE表現最佳的組合。\
+    結果顯示：
+
+    -   Best XGBoost MSE: 約18813738
+
+    -   Best XGBoost R²: 約0.7074607
+
+與先前使用結果相比，XGBoost的MSE更低，且R²約0.7074607。XGBoost與顯著優於單純線性回歸、Ridge、Lasso和單一decision
+tree的結果。
+
+**重要因子**
+
+-   由xgboost結果可看出前三大重要因子為：
+
+    1.  Stream.time.minutes.
+
+    2.  Peak.viewers
+
+    3.  Watch.time.Minutes.
+
+Peak.viewers一向是影響Average.viewers的關鍵因素之一。在XGBoost中，Stream.time.minutes.與Watch.time.Minutes.的影響也很顯著，顯示此模型認為串流時長與觀看時數在非線性互動下仍是解釋平均觀眾數的要素。
+
+Views.gained與Followers等互動指標在XGBoost中也有一定影響力，但不及前三大變數。語言類變數、Mature標記等影響較小。
+
+### 結論
+
+透過XGBoost在多組參數下測試，找到最佳化的模型參數組合，使R²達0.7074、MSE約1,800萬，與先前使用RF最佳結果相當甚至稍有優勢。在重要因子方面，Peak.viewers、Stream.time.minutes.與Watch.time.Minutes.是影響Average.viewers的重要指標。
+
+XGBoost在此資料集上能有效提高預測精度，如果進一步微調參數、或做對數轉換可能有更佳表現。
+
+\newpage
+
+對 Average.viewers 取 log:
+
+```{r echo=FALSE}
+#-------------------------------------------------------------
+# 第二種 regression：只對 Average.viewers 取 log (data_log_y)
+#-------------------------------------------------------------
+train_matrix_log_y <- xgb.DMatrix(data = x_train_log_y, label = y_train_log_y)
+test_matrix_log_y <- xgb.DMatrix(data = x_test_log_y, label = y_test_log_y)
+set.seed(123)
+
+param_grid <- expand.grid(
+  eta = c(0.01, 0.1, 0.3),
+  max_depth = c(3, 6, 9),
+  subsample = c(0.5, 0.7, 1),
+  colsample_bytree = c(0.5, 0.7, 1)
+)
+
+best_xgb_model_log_y <- NULL
+best_xgb_r_squared_log_y <- -Inf
+best_xgb_mse_log_y <- Inf
+
+xgb_results_log_y <- data.frame(
+  eta = numeric(),
+  max_depth = numeric(),
+  subsample = numeric(),
+  colsample_bytree = numeric(),
+  MSE_log_y = numeric(),
+  R_Squared_log_y = numeric(),
+  stringsAsFactors = FALSE
+)
+
+for (i in 1:nrow(param_grid)) {
+  params <- list(
+    objective = "reg:squarederror",
+    eta = param_grid$eta[i],
+    max_depth = param_grid$max_depth[i],
+    subsample = param_grid$subsample[i],
+    colsample_bytree = param_grid$colsample_bytree[i]
+  )
+  xgb_model_log_y <- xgboost(
+    params = params,
+    data = train_matrix_log_y,
+    nrounds = 100,
+    verbose = 0
+  )
+  
+  xgb_pred_log_y <- predict(xgb_model_log_y, newdata = test_matrix_log_y)
+  xgb_mse_log_y <- mse(y_test_log_y, xgb_pred_log_y)
+  xgb_r_squared_log_y <- cor(xgb_pred_log_y, y_test_log_y)^2
+  
+
+  xgb_results_log_y <- rbind(
+    xgb_results_log_y,
+    data.frame(eta = params$eta,
+               max_depth = params$max_depth,
+               subsample = params$subsample,
+               colsample_bytree = params$colsample_bytree,
+               MSE_log_y = xgb_mse_log_y,
+               R_Squared_log_y = xgb_r_squared_log_y)
+  )
+  if (xgb_r_squared_log_y > best_xgb_r_squared_log_y) {
+    best_xgb_r_squared_log_y <- xgb_r_squared_log_y
+    best_xgb_model_log_y <- xgb_model_log_y
+    best_xgb_mse_log_y <- xgb_mse_log_y
+  }
+}
+
+cat("Best XGBoost MSE logy:", best_xgb_mse_log_y, "\n")
+cat("Best XGBoost R^2 logy :", best_xgb_r_squared_log_y, "\n")
+
+importance_log_y <- xgb.importance(model = best_xgb_model_log_y)
+print(importance_log_y)
+xgb.plot.importance(importance_log_y)
+
+```
+
+**模型表現(test)**
+
+-   **最佳XGBoost結果**：\
+    對不同的參數 (eta、max_depth、subsample、colsample_bytree)
+    進行比較，最終挑選出能讓R²與MSE表現最佳的組合。\
+    結果顯示：
+
+    -   Best XGBoost MSE: 0.04772555
+
+    -   Best XGBoost R²: 0.9475169\
+        和未取log的R\^2相比提升更多了，模型解釋力更優異
+
+**重要因子**
+
+-   由xgboost結果可看出前三大重要因子為：
+    1.  Watch.time.Minutes.
+    2.  Stream.time.minutes.
+    3.  Peak.viewers \### 結論
+
+對 Average.viewers 取
+log的在多組參數下測試R²達0.9475169、MSE為0.04772555，相比未取log解釋更好。
+
+\newpage
+
+對所有變數取log:
+
+```{r echo=FALSE}
+#-------------------------------------------------------------
+# 第三種 regression：對所有數值變數皆取log (data_log_all)
+#-------------------------------------------------------------
+set.seed(123)
+train_matrix_log_all <- xgb.DMatrix(data = x_train_log_all, label = y_train_log_all)
+test_matrix_log_all <- xgb.DMatrix(data = x_test_log_all, label = y_test_log_all)
+
+param_grid_log_all <- expand.grid(
+  eta = c(0.01, 0.1, 0.3),
+  max_depth = c(3, 6, 9),
+  subsample = c(0.5, 0.7, 1),
+  colsample_bytree = c(0.5, 0.7, 1)
+)
+
+best_xgb_model_log_all <- NULL
+best_xgb_r_squared_log_all<- -Inf
+best_xgb_mse_log_all <- Inf
+
+xgb_results_log_all <- data.frame(
+  eta = numeric(),
+  max_depth = numeric(),
+  subsample = numeric(),
+  colsample_bytree = numeric(),
+  MSE_log_all = numeric(),
+  R_Squared_log_all = numeric(),
+  stringsAsFactors = FALSE
+)
+
+
+for (i in 1:nrow(param_grid)) {
+  params <- list(
+    objective = "reg:squarederror",
+    eta = param_grid$eta[i],
+    max_depth = param_grid$max_depth[i],
+    subsample = param_grid$subsample[i],
+    colsample_bytree = param_grid$colsample_bytree[i]
+  )
+  xgb_model_log_all <- xgboost(
+    params = params,
+    data = train_matrix_log_all,
+    nrounds = 100,
+    verbose = 0
+  )
+    xgb_pred_log_all <- predict(xgb_model_log_all, newdata = test_matrix_log_all)
+  xgb_mse_log_all <- mse(y_test_log_all, xgb_pred_log_all)
+  xgb_r_squared_log_all <- cor(xgb_pred_log_all, y_test_log_all)^2
+  
+   xgb_results_log_all <- rbind(
+    xgb_results_log_all,
+    data.frame(eta = params$eta,
+               max_depth = params$max_depth,
+               subsample = params$subsample,
+               colsample_bytree = params$colsample_bytree,
+               MSE_log_all = xgb_mse_log_all,
+               R_Squared_log_all = xgb_r_squared_log_all)
+  )
+  if (xgb_r_squared_log_all > best_xgb_r_squared_log_all) {
+    best_xgb_r_squared_log_all <- xgb_r_squared_log_all
+    best_xgb_model_log_all <- xgb_model_log_all
+    best_xgb_mse_log_all <- xgb_mse_log_all
+  }
+}
+
+cat("Best XGBoost MSE log all :", best_xgb_mse_log_all, "\n")
+cat("Best XGBoost R^2 log all:", best_xgb_r_squared_log_all, "\n")
+
+importance_log_all <- xgb.importance(model = best_xgb_model_log_all)
+print(importance_log_all)
+xgb.plot.importance(importance_log_all)
+```
+
+**模型表現(test)**
+
+-   **最佳XGBoost結果**：\
+    -   Best XGBoost MSE log all : 0.0446046
+    -   Best XGBoost R\^2 log all: 0.9502515
+
+**重要因子**
+
+-   由xgboost結果可看出前三大重要因子為：
+    1.  Watch.time.Minutes.
+    2.  Stream.time.minutes.
+    3.  Peak.viewers 和前2個模型重要因子相同
+
+### 結論
+
+對所有變數取log的在多組參數下測試R²達0.9502515、MSE為0.0446046，和只對Average.viewers取log的R²更大，MSE更小，模型解釋又更好了。
+
+\pagebreak
+
+## 7.GBM:
+
+```{r echo=FALSE}
+shrinkage_values <- seq(0.01, 0.2, by = 0.01)
+rgboost_rs_train_list <- numeric(length(shrinkage_values))
+rgboost_rs_test_list <- numeric(length(shrinkage_values))
+rgboost_mse_test_list <- numeric(length(shrinkage_values))
+
+rgboost_rs_train_list_log_y <- numeric(length(shrinkage_values))
+rgboost_rs_test_list_log_y <- numeric(length(shrinkage_values))
+rgboost_mse_test_list_log_y <- numeric(length(shrinkage_values))
+
+rgboost_rs_train_list_log_all <- numeric(length(shrinkage_values))
+rgboost_rs_test_list_log_all <- numeric(length(shrinkage_values))
+rgboost_mse_test_list_log_all <- numeric(length(shrinkage_values))
+
+for (i in seq_along(shrinkage_values)) {
+  shrinkage <- shrinkage_values[i]
+  gbm_model <- gbm(
+    Average.viewers ~ ., 
+    data = train_data, 
+    distribution = "gaussian",
+    n.trees = 1000, 
+    interaction.depth = 4,
+    shrinkage = shrinkage, 
+    cv.folds = 5, 
+    verbose = FALSE
+  )
+  gbm_model_log_y <- gbm(
+    Average.viewers ~ ., 
+    data = train_data_log_y, 
+    distribution = "gaussian",
+    n.trees = 1000, 
+    interaction.depth = 4,
+    shrinkage = shrinkage, 
+    cv.folds = 5, 
+    verbose = FALSE
+  )
+  gbm_model_log_all <- gbm(
+    Average.viewers ~ ., 
+    data = train_data_log_all, 
+    distribution = "gaussian",
+    n.trees = 1000, 
+    interaction.depth = 4,
+    shrinkage = shrinkage, 
+    cv.folds = 5, 
+    verbose = FALSE
+  )
+  
+  best_iter <- gbm.perf(gbm_model, method = "cv", plot.it = FALSE)
+  train_pred <- predict(gbm_model, newdata = train_data, n.trees = best_iter)
+  rgboost_rs_train_list[i] <- cor(train_data$Average.viewers, train_pred)^2
+  test_pred <- predict(gbm_model, newdata = test_data, n.trees = best_iter)
+  rgboost_rs_test_list[i] <- cor(test_data$Average.viewers, test_pred)^2
+  rgboost_mse_test_list[i] <- mse(test_data$Average.viewers, test_pred)
+  
+  
+  best_iter_log_y <- gbm.perf(gbm_model_log_y, method = "cv", plot.it = FALSE)
+  train_pred_log_y <- predict(gbm_model_log_y, newdata = train_data_log_y, n.trees = best_iter_log_y)
+  rgboost_rs_train_list_log_y[i] <- cor(train_data_log_y$Average.viewers, train_pred_log_y)^2
+  test_pred_log_y <- predict(gbm_model_log_y, newdata = test_data_log_y, n.trees = best_iter_log_y)
+  rgboost_rs_test_list_log_y[i] <- cor(test_data_log_y$Average.viewers, test_pred_log_y)^2
+  rgboost_mse_test_list_log_y[i] <- mse(test_data_log_y$Average.viewers, test_pred_log_y)
+  
+  best_iter_log_all <- gbm.perf(gbm_model_log_all, method = "cv", plot.it = FALSE)
+  train_pred_log_all <- predict(gbm_model_log_all, newdata = train_data_log_all, n.trees = best_iter_log_all)
+  rgboost_rs_train_list_log_all[i] <- cor(train_data_log_all$Average.viewers, train_pred_log_all)^2
+  test_pred_log_all <- predict(gbm_model_log_all, newdata = test_data_log_all, n.trees = best_iter_log_all)
+  rgboost_rs_test_list_log_all[i] <- cor(test_data_log_all$Average.viewers, test_pred_log_all)^2
+  rgboost_mse_test_list_log_all[i] <- mse(test_data_log_all$Average.viewers, test_pred_log_all)
+}
+
+
+
+
+best_shrinkage <- shrinkage_values[which.max(rgboost_rs_test_list)]
+cat("Best shrinkage value:", best_shrinkage, "\n")
+
+best_shrinkage_log_y <- shrinkage_values[which.max(rgboost_rs_test_list_log_y)]
+cat("Best shrinkage value:", best_shrinkage_log_y, "\n")
+
+best_shrinkage_log_all <- shrinkage_values[which.max(rgboost_rs_test_list_log_all)]
+cat("Best shrinkage value:", best_shrinkage_log_all, "\n")
+
+
+shrinkage_df <- data.frame(Shrinkage = shrinkage_values, 
+                           Train_rs = rgboost_rs_train_list, 
+                           Test_rs = rgboost_rs_test_list)
+shrinkage_df_log_y <- data.frame(Shrinkage = shrinkage_values, 
+                                 Train_rs_log_y = rgboost_rs_train_list_log_y, 
+                                 Test_rs_log_y = rgboost_rs_test_list_log_y)
+shrinkage_df_log_all <- data.frame(Shrinkage = shrinkage_values, 
+                                   Train_rs_log_all = rgboost_rs_train_list_log_all, 
+                                   Test_rs_log_all = rgboost_rs_test_list_log_all)
+
+
+
+rgboost_plot <- ggplot(shrinkage_df, aes(x = Shrinkage)) +
+  geom_line(aes(y = Train_rs, color = "Train R^2"), size = 1) +
+  geom_point(aes(y = Train_rs, color = "Train R^2"), size = 2) +
+  geom_line(aes(y = Test_rs, color = "Test R^2"), size = 1) +
+  geom_point(aes(y = Test_rs, color = "Test R^2"), size = 2) +
+  geom_vline(xintercept = best_shrinkage, linetype = "dashed", color = "gray30", size = 1) +
+  annotate("text", x = best_shrinkage + 0.01, 
+           y = max(rgboost_rs_test_list)*1.05, 
+           label = paste0("Best: ", round(best_shrinkage, 3)), 
+           color = "black", hjust = 0, size = 5, fontface = "bold") +
+  scale_color_manual(
+    name = "資料來源",
+    values = c("Train R^2" = "#1f78b4", "Test R^2" = "#e31a1c")
+  ) +
+  theme_minimal(base_size = 14) +
+  ggtitle("RGBoosting: Shrinkage 值與 R^2 的關係") +
+  xlab("Shrinkage") +
+  ylab(" R^2") +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    legend.position = "top",
+    legend.title = element_text(face = "bold")
+  )
+
+rgboost_plot_log_y <- ggplot(shrinkage_df_log_y, aes(x = Shrinkage)) +
+  geom_line(aes(y = Train_rs_log_y, color = "Train R^2"), size = 1) +
+  geom_point(aes(y = Train_rs_log_y, color = "Train R^2"), size = 2) +
+  geom_line(aes(y = Test_rs_log_y, color = "Test R^2"), size = 1) +
+  geom_point(aes(y = Test_rs_log_y, color = "Test R^2"), size = 2) +
+  geom_vline(xintercept = best_shrinkage_log_y, linetype = "dashed", color = "gray30", size = 1) +
+  annotate("text", x = best_shrinkage_log_y + 0.01, 
+           y = max(rgboost_rs_test_list_log_y)*1.05, 
+           label = paste0("Best: ", round(best_shrinkage_log_y, 3)), 
+           color = "black", hjust = 0, size = 5, fontface = "bold") +
+  scale_color_manual(
+    name = "資料來源",
+    values = c("Train R^2" = "#1f78b4", "Test R^2" = "#e31a1c")
+  ) +
+  theme_minimal(base_size = 14) +
+  ggtitle("RGBoosting: Shrinkage 值與 R^2 的關係") +
+  xlab("Shrinkage") +
+  ylab(" R^2_log_y") +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    legend.position = "top",
+    legend.title = element_text(face = "bold")
+  )
+
+
+rgboost_plot_log_all <- ggplot(shrinkage_df_log_all, aes(x = Shrinkage)) +
+  geom_line(aes(y = Train_rs_log_all, color = "Train R^2"), size = 1) +
+  geom_point(aes(y = Train_rs_log_all, color = "Train R^2"), size = 2) +
+  geom_line(aes(y = Test_rs_log_all, color = "Test R^2"), size = 1) +
+  geom_point(aes(y = Test_rs_log_all, color = "Test R^2"), size = 2) +
+  geom_vline(xintercept = best_shrinkage_log_all, linetype = "dashed", color = "gray30", size = 1) +
+  annotate("text", x = best_shrinkage_log_all + 0.01, 
+           y = max(rgboost_rs_test_list_log_all)*1.05, 
+           label = paste0("Best: ", round(best_shrinkage_log_all, 3)), 
+           color = "black", hjust = 0, size = 5, fontface = "bold") +
+  scale_color_manual(
+    name = "資料來源",
+    values = c("Train R^2" = "#1f78b4", "Test R^2" = "#e31a1c")
+  ) +
+  theme_minimal(base_size = 14) +
+  ggtitle("RGBoosting: Shrinkage 值與 R^2 的關係") +
+  xlab("Shrinkage") +
+  ylab("R^2_log_all") +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    legend.position = "top",
+    legend.title = element_text(face = "bold")
+  )
+
+print(rgboost_plot)
+```
+
+```{r echo=FALSE}
+print(rgboost_plot_log_y)
+```
+
+```{r echo=FALSE}
+print(rgboost_plot_log_all)
+```
+
+\pagebreak
+
+**模型表現摘要**
+
+-   結果顯示**最佳shrinkage值為0.2 0.04 0.16**，該值在測試的範圍內能得到最低的R²
+
+**Shrinkage值對GBM的影響**
+
+Shrinkage(學習率)為GBM中重要的參數，其影響如下：
+
+1.  **較低的shrinkage (如0.01)**：
+
+    -   每一顆decision tree對最終模型的貢獻較小，模型收斂速度較慢。
+
+    -   理論上，低學習率搭配更多樹的疊代，能更穩定、避免overfitting。但若樹數(1000)或其它參數設定不足以使模型收斂到理想解，可能在限定資源下未能達成最佳效果。
+
+2.  **較高的shrinkage (如0.2)**：
+
+    -   單顆樹對最終模型影響較大，模型收斂較快。
+
+    -   有時高shrinkage會冒overfitting的風險，但在此情況下，0.2反而給予模型較快達到更好局部解的空間，反映在R²最低。
+
+    ### 結論
+
+    對於no_log data下在固定條件下比較不同shrinkage後發現，shrinkage=0.2的設定能帶來最低的R² = 0.6183816。
+    對於log_y data下在固定條件下比較不同shrinkage後發現，shrinkage=0.04的設定能帶來最低的R² = 0.9708188。
+    對於log_all data下在固定條件下比較不同shrinkage後發現，shrinkage=0.16的設定能帶來最低的R² = 0.9693943。
+    
+\pagebreak
+
+# Discussion and Conclusions
+
+```{r echo=FALSE}
+#-----------------------------------------------
+# 總結
+#-----------------------------------------------
+
+cat("\n模型表現摘要(no log):\n")
+cat("Linear Regression - MSE:", lm_mse, "R^2:", lm_r_squared, "\n")
+cat("Ridge Regression - MSE:", ridge_mse, "R^2:", ridge_r_squared, "\n")
+cat("Lasso Regression - MSE:", lasso_mse, "R^2:", lasso_r_squared, "\n")
+cat("Decision Tree - MSE:", tree_mse, "R^2:", tree_r_squared, "\n")
+cat("Random Forest (Best) - MSE:", best_rf_mse, "R^2:", best_rf_r_squared, "\n")
+cat("XGBoost (Best) - MSE:", best_xgb_mse, "R^2:", best_xgb_r_squared, "\n")
+cat("GBM (Best Shrinkage:", best_shrinkage, ")\n")
+cat("GBM (Best) - MSE:", rgboost_mse_test_list[which.max(rgboost_rs_test_list)], "R^2:", max(rgboost_rs_test_list), "\n")
+
+
+cat("\n模型表現摘要(log_y):\n")
+cat("Linear Regression - MSE:", lm_mse_log_y, "R^2:", lm_r_squared_log_y, "\n")
+cat("Ridge Regression - MSE:", ridge_log_y_mse, "R^2:",  ridge_log_y_r_squared, "\n")
+cat("Lasso Regression - MSE:", lasso_log_y_mse, "R^2:", lasso_log_y_r_squared, "\n")
+cat("Decision Tree - MSE:", tree_mse_log_y, "R^2:", tree_r_squared_log_y, "\n")
+cat("Random Forest (Best) - MSE:", best_rf_mse_log_y, "R^2:", best_rf_r_squared_log_y, "\n")
+cat("XGBoost (Best) - MSE:", best_xgb_mse_log_y, "R^2:", best_xgb_r_squared_log_y, "\n")
+cat("GBM (Best Shrinkage:", best_shrinkage_log_y, ")\n")
+cat("GBM (Best) - MSE:", rgboost_mse_test_list_log_y[which.max(rgboost_rs_test_list_log_y)], "R^2:", max(rgboost_rs_test_list_log_y), "\n")
+
+
+cat("\n模型表現摘要(log_all):\n")
+cat("Linear Regression - MSE:", lm_mse_log_all, "R^2:", lm_r_squared_log_all, "\n")
+cat("Ridge Regression - MSE:", ridge_log_all_mse, "R^2:", ridge_log_all_r_squared, "\n")
+cat("Lasso Regression - MSE:", lasso_log_all_mse, "R^2:", lasso_log_all_r_squared, "\n")
+cat("Decision Tree - MSE:", tree_mse_log_all, "R^2:", tree_r_squared_log_all, "\n")
+cat("Random Forest (Best) - MSE:", best_rf_mse_log_all, "R^2:", best_rf_r_squared_log_all, "\n")
+cat("XGBoost (Best) - MSE:", best_xgb_mse_log_all, "R^2:", best_xgb_r_squared_log_all, "\n")
+cat("GBM (Best Shrinkage:", best_shrinkage_log_all, ")\n")
+cat("GBM (Best) - MSE:", rgboost_mse_test_list_log_all[which.max(rgboost_rs_test_list_log_all)], "R^2:", max(rgboost_rs_test_list_log_all), "\n")
+
+
+```
+
+\pagebreak
+
+## 結果分析
+
+```{r echo=FALSE}
+# 將上述結果匯入資料框中供整理
+# 假設以下數值是您上面計算好的結果
+results <- tibble::tibble(
+  Transform = c(
+    rep("no_log", 7),
+    rep("log_y", 7),
+    rep("log_all", 7)
+  ),
+  Model = rep(c("Linear Regression", "Ridge Regression", "Lasso Regression", 
+                "Decision Tree", "Random Forest (Best)", "XGBoost (Best)", "GBM (Best)"), times = 3),
+  MSE = c(
+    # Original
+    62544865, 0.6026445, 0.592212, 47291791, 43215960, 36238232, 37907604,
+    # log_y
+    0.3507433, 0.3135838, 0.3176313, 0.2154581, 0.06306743, 0.02557949, 0.02511988,
+    # log_all
+    0.01791482 , 0.04079833, 0.02256189, 0.2154581, 0.05620247, 0.02553188, 0.02645239
+  ),
+  R2 = c(
+    # Original
+    0.407362, 0.3975609, 0.4107107, 0.5414865, 0.5562539, 0.6601848, 0.6183816,
+    # log_y
+    0.6601654, 0.6865094, 0.6837223, 0.7513124, 0.9310469, 0.9703332, 0.9708188,
+    # log_all
+    0.9798498, 0.966789, 0.9789481, 0.7513124, 0.9389394, 0.9703918, 0.9693943
+  )
+)
+
+
+# 設定 Model 的顯示順序 (如有需要可自行調整)
+results$Model <- factor(results$Model, levels = c("Decision Tree", "Lasso Regression", "Linear Regression",
+                                                  "Random Forest (Best)", "Ridge Regression", "XGBoost (Best)", "GBM (Best)"))
+```
+
+```{r echo=FALSE}
+# 整理結果：對每種 Transform 類型，顯示各模型的 MSE 與 R2
+results_table <- results %>%
+  arrange(Transform, desc(R2))
+
+kable(results_table, caption = "模型表現摘要表")
+```
+
+
+\pagebreak
+
+```{r echo=FALSE}
+ggplot(results, aes(x = Model, y = R2, fill = Transform)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+  labs(title = "模型 R² 比較圖 (X、Y 軸對調)",
+       x = "模型",
+       y = "R²",
+       fill = "變數轉換方式") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5),
+        axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+
+```{r echo=FALSE}
+ggplot(results, aes(x = Model, y = R2, color = Transform, group = Transform)) +
+  geom_line(aes(linetype = Transform), size = 1) +
+  geom_point(size = 3) +
+  labs(title = "模型 R² 點線比較圖 (X、Y 軸對調)",
+       x = "模型",
+       y = "R²",
+       color = "變數轉換方式",
+       linetype = "變數轉換方式") +
+  theme_minimal() +
+  theme(plot.title = element_text(hjust = 0.5),
+        axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+\pagebreak
+
+ **不同模型比較**
+
+1.  **線性模型(LR/Ridge/Lasso)**：
+
+    -   原始data下表現最差，R²僅約0.4\~0.45。
+
+    -   將average viewers做對數轉換後，R²約0.65\~0.7左右，明顯改善。
+
+    -   所有變數做對數轉換後，R²躍升至約0.96\~0.98，線性迴歸都能接近0.98的R²。
+
+    -   顯示「全變數log化」非常有助於將資料轉為更接近線性關係。
+
+2.  **樹模型(Decision Tree/Random Forest/XGBoost/GBM)**：
+
+    -   原始data下R²約0.54\~0.66，優於線性模型但仍非特別高。
+
+    -   將average viewers做對數轉換後，Random Forest、XGBoost與GBM
+        R²分別可達0.93及0.97水準，Decision
+        Tree也提升至0.75以上。樹模型在對目標值取log後，能更輕鬆fit出隱含的非線性結構。
+
+    -   所有變數做對數轉換後，Random Forest、XGBoost與GBM 的R²仍保持在高水準(0.97上下)。
+
+    -   整體而言，樹模型在將average viewers
+        做對數轉換或所有變數做對數轉換情況下都有很好的表現，但所有變數做對數轉換後更進一步穩定並拉高預測準確度。
+
+### 結論
+
+1.  **對數轉換效果顯著**：\
+    不論何種模型，將目標變數(Y)或所有數值變數以log轉換，都能顯著改善模型的預測表現。
+
+    -   僅對Y取log (log_y)
+        已能大幅提升R²，顯示該資料的Average.viewers對數化後更易fit。
+
+    -   對所有變數皆log化 (log_all)
+        則可進一步線性化資料，使線性模型與集成樹模型皆取得極高的預測準確度。
+
+2.  **模型選擇**：\
+    經過我們的討論後我們決定使用log_all後的 lm 作為我們的最後預測model，主要考量如下：
+    
+    -   模型的簡單性：
+        Linear Regression (lm) 模型結構簡單且易於解釋，能提供清晰的回歸係數，方便後續進一步分析。
+
+    -   log_all 轉換的效果：
+        進行 log_all（對 X 和 Y 變數都進行對數轉換）後，模型的 R²值接近 1.0，表現穩定且優異，顯示出良好的擬合效果。
+        
+    -   實務考量：
+        雖然其他更複雜的模型如 XGBoost 也表現出色，但我們優先選擇簡單且具解釋力的 Linear Regression，這有助於模型的透明度及結果的解釋性。
+
+    綜合以上因素，log_all 的 Linear Regression 不僅具備良好的預測能力，也能在模型簡單性與效能之間達到平衡，適合作為我們的最終預測模型。
+    
+    
+### 資料來源
+[訪問 Twitch Data Kaggle 資料集](https://www.kaggle.com/datasets/aayushmishra1512/twitchdata)
+
